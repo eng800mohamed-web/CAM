@@ -1,0 +1,862 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>نظام الحضور والانصراف بالتعرف على الوجه</title>
+    
+    <!-- تحميل مكتبات TensorFlow وface-api.js -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.11.0/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/blazeface@0.0.7/dist/blazeface.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+    
+    <style>
+        :root {
+            --primary-color: #2c3e50;
+            --secondary-color: #3498db;
+            --accent-color: #e74c3c;
+            --success-color: #2ecc71;
+            --warning-color: #f39c12;
+            --light-color: #ecf0f1;
+            --dark-color: #34495e;
+        }
+        
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        
+        body {
+            background-color: #f5f7fa;
+            color: #333;
+            line-height: 1.6;
+        }
+        
+        .container {
+            width: 95%;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        
+        header {
+            background: linear-gradient(135deg, var(--primary-color), var(--dark-color));
+            color: white;
+            padding: 20px 0;
+            text-align: center;
+            border-radius: 0 0 10px 10px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+        }
+        
+        header h1 {
+            margin-bottom: 10px;
+            font-size: 2.2rem;
+        }
+        
+        nav {
+            background-color: white;
+            padding: 15px;
+            border-radius: 8px;
+            margin: 20px 0;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+        }
+        
+        .nav-buttons {
+            display: flex;
+            justify-content: center;
+            gap: 15px;
+            flex-wrap: wrap;
+        }
+        
+        .btn {
+            padding: 12px 25px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            font-weight: 600;
+            transition: all 0.3s ease;
+        }
+        
+        .btn-primary {
+            background-color: var(--secondary-color);
+            color: white;
+        }
+        
+        .btn-success {
+            background-color: var(--success-color);
+            color: white;
+        }
+        
+        .btn-warning {
+            background-color: var(--warning-color);
+            color: white;
+        }
+        
+        .btn-danger {
+            background-color: var(--accent-color);
+            color: white;
+        }
+        
+        .btn:disabled {
+            background-color: #bdc3c7;
+            cursor: not-allowed;
+            opacity: 0.6;
+        }
+        
+        .btn:hover:not(:disabled) {
+            opacity: 0.9;
+            transform: translateY(-2px);
+        }
+        
+        .main-content {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            margin-top: 20px;
+        }
+        
+        @media (max-width: 768px) {
+            .main-content {
+                grid-template-columns: 1fr;
+            }
+        }
+        
+        .card {
+            background: white;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08);
+        }
+        
+        .card-title {
+            font-size: 1.4rem;
+            margin-bottom: 15px;
+            color: var(--primary-color);
+            border-bottom: 2px solid var(--light-color);
+            padding-bottom: 10px;
+        }
+        
+        .video-container {
+            position: relative;
+            width: 100%;
+            height: 0;
+            padding-bottom: 75%;
+            background-color: #000;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+        
+        #video {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+        
+        .canvas-container {
+            position: relative;
+            margin-top: 20px;
+        }
+        
+        #canvas {
+            width: 100%;
+            border-radius: 8px;
+            display: block;
+        }
+        
+        .employee-list {
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        
+        .employee-item {
+            padding: 12px 15px;
+            border-bottom: 1px solid #eee;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .employee-item:last-child {
+            border-bottom: none;
+        }
+        
+        .employee-name {
+            font-weight: 600;
+        }
+        
+        .attendance-time {
+            color: #777;
+            font-size: 0.9rem;
+        }
+        
+        .status-indicator {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            margin-left: 8px;
+        }
+        
+        .status-present {
+            background-color: var(--success-color);
+        }
+        
+        .status-absent {
+            background-color: var(--accent-color);
+        }
+        
+        .attendance-stats {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 15px;
+            margin-top: 20px;
+        }
+        
+        .stat-card {
+            background: linear-gradient(135deg, var(--secondary-color), var(--primary-color));
+            color: white;
+            padding: 20px;
+            border-radius: 8px;
+            text-align: center;
+        }
+        
+        .stat-number {
+            font-size: 2.5rem;
+            font-weight: 700;
+            margin: 10px 0;
+        }
+        
+        .stat-label {
+            font-size: 1rem;
+            opacity: 0.9;
+        }
+        
+        footer {
+            text-align: center;
+            margin-top: 40px;
+            padding: 20px;
+            color: #777;
+            border-top: 1px solid #eee;
+        }
+        
+        .loading {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 200px;
+            flex-direction: column;
+        }
+        
+        .spinner {
+            width: 50px;
+            height: 50px;
+            border: 5px solid rgba(0, 0, 0, 0.1);
+            border-radius: 50%;
+            border-top-color: var(--secondary-color);
+            animation: spin 1s ease-in-out infinite;
+            margin-bottom: 15px;
+        }
+        
+        @keyframes spin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+        
+        .notification {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            padding: 15px 20px;
+            border-radius: 5px;
+            color: white;
+            opacity: 0;
+            transform: translateX(100%);
+            transition: all 0.3s ease;
+            z-index: 1000;
+            max-width: 300px;
+        }
+        
+        .notification.show {
+            opacity: 1;
+            transform: translateX(0);
+        }
+        
+        .notification.success {
+            background-color: var(--success-color);
+        }
+        
+        .notification.error {
+            background-color: var(--accent-color);
+        }
+        
+        .notification.warning {
+            background-color: var(--warning-color);
+        }
+        
+        #cameraPermissions {
+            background: #fff3cd;
+            border-left: 4px solid #ffc107;
+            padding: 15px;
+            margin: 15px 0;
+            border-radius: 5px;
+            display: none;
+        }
+        
+        #modelInfo {
+            background: #d4edda;
+            border-left: 4px solid #28a745;
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 5px;
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="container">
+            <h1>نظام الحضور والانصراف الذكي</h1>
+            <p>باستخدام تقنية التعرف على الوجه</p>
+        </div>
+    </header>
+
+    <div class="container">
+        <nav>
+            <div class="nav-buttons">
+                <button class="btn btn-primary" id="startCamera">تشغيل الكاميرا</button>
+                <button class="btn btn-success" id="registerFace" disabled>تسجيل موظف جديد</button>
+                <button class="btn btn-warning" id="markAttendance" disabled>تسجيل الحضور</button>
+                <button class="btn btn-danger" id="markDeparture" disabled>تسجيل الانصراف</button>
+            </div>
+        </nav>
+
+        <div id="cameraPermissions">
+            <h3 style="color: #856404; margin-bottom: 10px;">إرشادات تفعيل الكاميرا</h3>
+            <ol style="padding-right: 20px;">
+                <li>انقر على زر "تشغيل الكاميرا"</li>
+                <li>سمح للمتصفح بالوصول إلى الكاميرا عند ظهور نافذة طلب الإذن</li>
+                <li>إذا لم تظهر نافذة الإذن، تحقق من إعدادات المتصفح</li>
+                <li>تأكد من عدم استخدام الكاميرا بواسطة تطبيق آخر</li>
+            </ol>
+        </div>
+
+        <div id="modelInfo">
+            جاري تحميل نماذج التعرف على الوجه... قد يستغرق ذلك بضع لحظات
+        </div>
+
+        <div class="main-content">
+            <div class="card">
+                <h2 class="card-title">الكاميرا المباشرة</h2>
+                <div class="video-container">
+                    <video id="video" autoplay playsinline></video>
+                    <canvas id="canvas" width="640" height="480"></canvas>
+                </div>
+                <div class="loading" id="cameraLoading">
+                    <div class="spinner"></div>
+                    <p>جاري تحميل نماذج التعرف على الوجوه...</p>
+                </div>
+                <div id="faceDetectionResult" style="margin-top: 20px; text-align: center;"></div>
+            </div>
+
+            <div class="card">
+                <h2 class="card-title">سجل الحضور اليوم</h2>
+                <div class="employee-list" id="attendanceList">
+                    <!-- سيتم ملء هذه القائمة ديناميكيًا -->
+                    <div style="text-align: center; padding: 20px; color: #777;">
+                        لا توجد سجلات حضور لهذا اليوم
+                    </div>
+                </div>
+
+                <div class="attendance-stats">
+                    <div class="stat-card">
+                        <div class="stat-number" id="totalEmployees">0</div>
+                        <div class="stat-label">عدد الموظفين</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-number" id="presentToday">0</div>
+                        <div class="stat-label">حضروا اليوم</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <footer>
+        <div class="container">
+            <p>نظام الحضور والانصراف الذكي - تم التطوير باستخدام تقنيات الذكاء الاصطناعي</p>
+            <p>© 2023 جميع الحقوق محفوظة</p>
+        </div>
+    </footer>
+
+    <div class="notification" id="notification"></div>
+
+    <script>
+        // ================ متغيرات عامة ================
+        let db;
+        let isCameraOn = false;
+        let labeledDescriptors = [];
+        let faceMatcher = null;
+        let faceDetectionInterval = null;
+        
+        const DB_NAME = "AttendanceDB";
+        const DB_VERSION = 1;
+        
+        // عناصر DOM
+        const video = document.getElementById("video");
+        const canvas = document.getElementById("canvas");
+        const startCameraBtn = document.getElementById("startCamera");
+        const registerFaceBtn = document.getElementById("registerFace");
+        const markAttendanceBtn = document.getElementById("markAttendance");
+        const markDepartureBtn = document.getElementById("markDeparture");
+        const cameraLoading = document.getElementById("cameraLoading");
+        const attendanceList = document.getElementById("attendanceList");
+        const notification = document.getElementById("notification");
+        const totalEmployeesEl = document.getElementById("totalEmployees");
+        const presentTodayEl = document.getElementById("presentToday");
+        const modelInfo = document.getElementById("modelInfo");
+
+        // ================ IndexedDB ================
+        function initDB() {
+            return new Promise((resolve, reject) => {
+                const request = indexedDB.open(DB_NAME, DB_VERSION);
+
+                request.onupgradeneeded = e => {
+                    db = e.target.result;
+                    if (!db.objectStoreNames.contains("employees")) {
+                        db.createObjectStore("employees", { keyPath: "id", autoIncrement: true });
+                    }
+                    if (!db.objectStoreNames.contains("attendance")) {
+                        db.createObjectStore("attendance", { keyPath: "id", autoIncrement: true });
+                    }
+                };
+
+                request.onsuccess = e => {
+                    db = e.target.result;
+                    resolve();
+                };
+
+                request.onerror = (e) => {
+                    console.error("فشل في فتح قاعدة البيانات:", e.target.error);
+                    reject("فشل في فتح قاعدة البيانات");
+                };
+            });
+        }
+
+        function addEmployee(employee) {
+            return new Promise((resolve, reject) => {
+                const tx = db.transaction("employees", "readwrite");
+                const store = tx.objectStore("employees");
+                const request = store.add(employee);
+                
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = (e) => {
+                    console.error("فشل في إضافة الموظف:", e.target.error);
+                    reject("فشل في إضافة الموظف");
+                };
+            });
+        }
+
+        function getAllEmployees() {
+            return new Promise((resolve, reject) => {
+                const tx = db.transaction("employees", "readonly");
+                const store = tx.objectStore("employees");
+                const request = store.getAll();
+                
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = (e) => {
+                    console.error("فشل في جلب الموظفين:", e.target.error);
+                    reject("فشل في جلب الموظفين");
+                };
+            });
+        }
+
+        function addAttendance(record) {
+            return new Promise((resolve, reject) => {
+                const tx = db.transaction("attendance", "readwrite");
+                const store = tx.objectStore("attendance");
+                const request = store.add(record);
+                
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = (e) => {
+                    console.error("فشل في إضافة سجل الحضور:", e.target.error);
+                    reject("فشل في إضافة سجل الحضور");
+                };
+            });
+        }
+
+        function getTodayAttendance() {
+            const today = new Date().toLocaleDateString('en-CA'); // تنسيق YYYY-MM-DD
+            return new Promise((resolve, reject) => {
+                const tx = db.transaction("attendance", "readonly");
+                const store = tx.objectStore("attendance");
+                const request = store.getAll();
+                
+                request.onsuccess = () => {
+                    const todayRecords = request.result.filter(r => {
+                        const recordDate = new Date(r.timestamp).toLocaleDateString('en-CA');
+                        return recordDate === today;
+                    });
+                    resolve(todayRecords);
+                };
+                
+                request.onerror = (e) => {
+                    console.error("فشل في جلب سجلات الحضور:", e.target.error);
+                    reject("فشل في جلب سجلات الحضور");
+                };
+            });
+        }
+
+        // ================ أدوات مساعدة ================
+        function showNotification(msg, type = "success") {
+            notification.textContent = msg;
+            notification.className = `notification ${type} show`;
+            setTimeout(() => notification.className = "notification", 3000);
+        }
+
+        function enableButtons() {
+            registerFaceBtn.disabled = false;
+            markAttendanceBtn.disabled = false;
+            markDepartureBtn.disabled = false;
+        }
+
+        function disableButtons() {
+            registerFaceBtn.disabled = true;
+            markAttendanceBtn.disabled = true;
+            markDepartureBtn.disabled = true;
+        }
+
+        // ================ تحميل النماذج والتهيئة ================
+        async function loadFaceModels() {
+            try {
+                modelInfo.textContent = "جاري تحميل نماذج التعرف على الوجه...";
+                
+                // تحميل نماذج face-api.js
+                await Promise.all([
+                    faceapi.nets.tinyFaceDetector.loadFromUri('/models'),
+                    faceapi.nets.faceLandmark68Net.loadFromUri('/models'),
+                    faceapi.nets.faceRecognitionNet.loadFromUri('/models'),
+                    faceapi.nets.faceExpressionNet.loadFromUri('/models')
+                ]);
+                
+                modelInfo.textContent = "تم تحميل النماذج بنجاح!";
+                modelInfo.style.backgroundColor = "#d4edda";
+                modelInfo.style.borderLeftColor = "#28a745";
+                
+                // تهيئة قاعدة البيانات
+                await initDB();
+                
+                // تحميل الوجوه المسجلة
+                await loadFacesFromDB();
+                
+                // تمكين زر الكاميرا
+                startCameraBtn.disabled = false;
+                
+                showNotification("النظام جاهز للعمل", "success");
+                
+            } catch (error) {
+                console.error("خطأ في تحميل النماذج:", error);
+                modelInfo.textContent = "خطأ في تحميل النماذج. تأكد من اتصال الإنترنت.";
+                modelInfo.style.backgroundColor = "#f8d7da";
+                modelInfo.style.borderLeftColor = "#dc3545";
+                showNotification("خطأ في تحميل النظام", "error");
+            } finally {
+                cameraLoading.style.display = "none";
+            }
+        }
+
+        async function loadFacesFromDB() {
+            try {
+                const employees = await getAllEmployees();
+                totalEmployeesEl.textContent = employees.length;
+                
+                if (employees.length > 0) {
+                    labeledDescriptors = employees.map(emp => 
+                        new faceapi.LabeledFaceDescriptors(
+                            emp.name,
+                            [new Float32Array(emp.descriptor)]
+                        )
+                    );
+                    faceMatcher = new faceapi.FaceMatcher(labeledDescriptors);
+                    showNotification(`تم تحميل ${employees.length} موظف`, "success");
+                }
+            } catch (error) {
+                console.error("خطأ في تحميل بيانات الموظفين:", error);
+                showNotification("خطأ في تحميل بيانات الموظفين", "error");
+            }
+        }
+
+        // ================ إدارة الكاميرا ================
+        async function startCamera() {
+            try {
+                if (isCameraOn) {
+                    stopCamera();
+                    return;
+                }
+                
+                // التحقق من دعم المتصفح
+                if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                    showNotification("المتصفح لا يدعم الوصول إلى الكاميرا", "error");
+                    return;
+                }
+                
+                document.getElementById('cameraPermissions').style.display = 'block';
+                
+                // طلب إذن الوصول إلى الكاميرا
+                const stream = await navigator.mediaDevices.getUserMedia({ 
+                    video: { 
+                        width: { ideal: 640 },
+                        height: { ideal: 480 },
+                        facingMode: "user"
+                    } 
+                });
+                
+                video.srcObject = stream;
+                isCameraOn = true;
+                startCameraBtn.textContent = "إيقاف الكاميرا";
+                startCameraBtn.classList.add("btn-danger");
+                startCameraBtn.classList.remove("btn-primary");
+                
+                // تمكين الأزرار بعد تشغيل الكاميرا
+                enableButtons();
+                
+                // بدء اكتشاف الوجوه
+                detectFaces();
+                
+            } catch (error) {
+                console.error("خطأ في الوصول إلى الكاميرا:", error);
+                let errorMessage = 'تعذر الوصول إلى الكاميرا';
+                
+                if (error.name === 'NotAllowedError') {
+                    errorMessage = 'تم رفض الإذن للوصول إلى الكاميرا';
+                } else if (error.name === 'NotFoundError') {
+                    errorMessage = 'لم يتم العثور على كاميرا متاحة';
+                } else if (error.name === 'NotReadableError') {
+                    errorMessage = 'الكاميرا مستخدمة حالياً بواسطة تطبيق آخر';
+                }
+                
+                showNotification(errorMessage, "error");
+            }
+        }
+
+        function stopCamera() {
+            if (video.srcObject) {
+                video.srcObject.getTracks().forEach(track => track.stop());
+            }
+            
+            isCameraOn = false;
+            startCameraBtn.textContent = "تشغيل الكاميرا";
+            startCameraBtn.classList.remove("btn-danger");
+            startCameraBtn.classList.add("btn-primary");
+            
+            // إيقاف كشف الوجوه
+            if (faceDetectionInterval) {
+                clearInterval(faceDetectionInterval);
+                faceDetectionInterval = null;
+            }
+            
+            // تعطيل الأزرار
+            disableButtons();
+            
+            // مسح canvas
+            const ctx = canvas.getContext("2d");
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+        }
+
+        function detectFaces() {
+            const displaySize = { width: video.width, height: video.height };
+            faceapi.matchDimensions(canvas, displaySize);
+            
+            if (faceDetectionInterval) {
+                clearInterval(faceDetectionInterval);
+            }
+            
+            faceDetectionInterval = setInterval(async () => {
+                if (!isCameraOn) return;
+                
+                try {
+                    const detections = await faceapi
+                        .detectAllFaces(video, new faceapi.TinyFaceDetectorOptions())
+                        .withFaceLandmarks()
+                        .withFaceDescriptors();
+                    
+                    const resizedDetections = faceapi.resizeResults(detections, displaySize);
+                    const ctx = canvas.getContext("2d");
+                    ctx.clearRect(0, 0, canvas.width, canvas.height);
+                    
+                    // رسم المربعات حول الوجوه
+                    faceapi.draw.drawDetections(canvas, resizedDetections);
+                    faceapi.draw.drawFaceLandmarks(canvas, resizedDetections);
+                    
+                    // عرض عدد الوجوه المكتشفة
+                    document.getElementById("faceDetectionResult").innerHTML = 
+                        `تم اكتشاف ${detections.length} وجوه`;
+                        
+                } catch (error) {
+                    console.error("خطأ في اكتشاف الوجوه:", error);
+                }
+            }, 300);
+        }
+
+        // ================ تسجيل الموظفين الجدد ================
+        async function registerNewFace() {
+            if (!isCameraOn) {
+                showNotification("يجب تشغيل الكاميرا أولاً", "error");
+                return;
+            }
+            
+            try {
+                // اكتشاف الوجه
+                const detections = await faceapi
+                    .detectAllFaces(video, new faceapi.TinyFaceDetectorOptions())
+                    .withFaceLandmarks()
+                    .withFaceDescriptors();
+                
+                if (detections.length === 0) {
+                    showNotification("لم يتم اكتشاف أي وجه", "error");
+                    return;
+                }
+                
+                if (detections.length > 1) {
+                    showNotification("يجب أن يكون هناك شخص واحد فقط في الإطار", "error");
+                    return;
+                }
+                
+                // طلب اسم الموظف
+                const employeeName = prompt("أدخل اسم الموظف:");
+                if (!employeeName) return;
+                
+                // حفظ بيانات الموظف
+                const detection = detections[0];
+                await addEmployee({
+                    name: employeeName,
+                    descriptor: Array.from(detection.descriptor),
+                    date: new Date().toISOString()
+                });
+                
+                // إعادة تحميل البيانات
+                await loadFacesFromDB();
+                
+                showNotification(`تم تسجيل الموظف ${employeeName} بنجاح`, "success");
+                
+            } catch (error) {
+                console.error("خطأ في تسجيل الموظف:", error);
+                showNotification("حدث خطأ أثناء تسجيل الموظف", "error");
+            }
+        }
+
+        // ================ تسجيل الحضور والانصراف ================
+        async function markAttendance(type) {
+            if (!isCameraOn) {
+                showNotification("يجب تشغيل الكاميرا أولاً", "error");
+                return;
+            }
+            
+            if (!faceMatcher || labeledDescriptors.length === 0) {
+                showNotification("لا يوجد موظفين مسجلين في النظام", "error");
+                return;
+            }
+            
+            try {
+                // اكتشاف الوجه
+                const detections = await faceapi
+                    .detectAllFaces(video, new faceapi.TinyFaceDetectorOptions())
+                    .withFaceLandmarks()
+                    .withFaceDescriptors();
+                
+                if (detections.length === 0) {
+                    showNotification("لم يتم اكتشاف أي وجه", "error");
+                    return;
+                }
+                
+                if (detections.length > 1) {
+                    showNotification("يجب أن يكون هناك شخص واحد فقط في الإطار", "error");
+                    return;
+                }
+                
+                // التعرف على الوجه
+                const detection = detections[0];
+                const bestMatch = faceMatcher.findBestMatch(detection.descriptor);
+                
+                if (bestMatch.distance > 0.6) {
+                    showNotification("لم يتم التعرف على الوجه", "error");
+                    return;
+                }
+                
+                // تسجيل الحضور/الانصراف
+                await addAttendance({
+                    name: bestMatch.label,
+                    type: type,
+                    timestamp: new Date().toISOString()
+                });
+                
+                showNotification(`تم تسجيل ${type} للموظف ${bestMatch.label}`, "success");
+                
+                // تحديث واجهة المستخدم
+                updateAttendanceUI();
+                
+            } catch (error) {
+                console.error(`خطأ في تسجيل ${type}:`, error);
+                showNotification(`حدث خطأ أثناء تسجيل ${type}`, "error");
+            }
+        }
+
+        // ================ تحديث واجهة المستخدم ================
+        async function updateAttendanceUI() {
+            try {
+                const records = await getTodayAttendance();
+                
+                // تحديث العداد
+                presentTodayEl.textContent = new Set(records.filter(r => r.type === 'حضور').map(r => r.name)).size;
+                
+                // عرض السجلات
+                if (records.length === 0) {
+                    attendanceList.innerHTML = `
+                        <div style="text-align: center; padding: 20px; color: #777;">
+                            لا توجد سجلات حضور لهذا اليوم
+                        </div>
+                    `;
+                    return;
+                }
+                
+                attendanceList.innerHTML = '';
+                records.forEach(record => {
+                    const time = new Date(record.timestamp).toLocaleTimeString('ar-SA');
+                    attendanceList.innerHTML += `
+                        <div class="employee-item">
+                            <div class="employee-name">${record.name}</div>
+                            <div class="attendance-time">${record.type} - ${time}</div>
+                        </div>
+                    `;
+                });
+                
+            } catch (error) {
+                console.error("خطأ في تحديث واجهة المستخدم:", error);
+            }
+        }
+
+        // ================ إعداد معالجات الأحداث ================
+        startCameraBtn.addEventListener('click', startCamera);
+        registerFaceBtn.addEventListener('click', registerNewFace);
+        markAttendanceBtn.addEventListener('click', () => markAttendance('حضور'));
+        markDepartureBtn.addEventListener('click', () => markAttendance('انصراف'));
+
+        // ================ تهيئة التطبيق ================
+        window.onload = async function() {
+            // تعطيل الأزرار حتى يتم تحميل النظام
+            startCameraBtn.disabled = true;
+            disableButtons();
+            
+            // بدء تحميل النماذج
+            loadFaceModels();
+            
+            // تحديث واجهة المستخدم
+            updateAttendanceUI();
+        };
+    </script>
+</body>
+</html>
